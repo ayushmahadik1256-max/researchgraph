@@ -86,9 +86,12 @@ async function serveStatic(req, res) {
   })
 }
 
-const server = createServer(async (req, res) => {
+/**
+ * Main request handler — works for both Node HTTP server and Vercel serverless.
+ */
+export async function handler(req, res) {
   try {
-    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    const pathname = new URL(req.url ?? '/', `http://${req.headers.host}`).pathname
     if (pathname === '/api' || pathname.startsWith('/api/')) {
       await apiHandler(req, res)
       return
@@ -104,14 +107,19 @@ const server = createServer(async (req, res) => {
       res.end()
     }
   }
-})
+}
 
-server.listen(PORT, HOST, () => {
-  const shown = HOST === '0.0.0.0' ? '127.0.0.1' : HOST
-  console.log(`ResearchGraph running at http://${shown}:${PORT}`)
-  console.log(
-    databaseConfigured()
-      ? 'Neon: DATABASE_URL detected. Schema will be checked on the first API request.'
-      : 'Neon: DATABASE_URL missing. Demo still works; sign-up/login will return 503 until .env.local is configured.',
-  )
-})
+// Standalone server mode (npm run start / npm run preview)
+// Use a simpler check that works cross-platform
+if (process.argv[1] && import.meta.url.endsWith('server/index.mjs')) {
+  const server = createServer(handler)
+  server.listen(PORT, HOST, () => {
+    const shown = HOST === '0.0.0.0' ? '127.0.0.1' : HOST
+    console.log(`ResearchGraph running at http://${shown}:${PORT}`)
+    console.log(
+      databaseConfigured()
+        ? 'Neon: DATABASE_URL detected. Schema will be checked on the first API request.'
+        : 'Neon: DATABASE_URL missing. Demo still works; sign-up/login will return 503 until .env.local is configured.',
+    )
+  })
+}
