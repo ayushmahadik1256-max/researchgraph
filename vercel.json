@@ -1,18 +1,6 @@
 {
-  "version": 2,
   "buildCommand": "npm run build",
-  "devCommand": "npm run dev",
-  "installCommand": "npm install",
+  "outputDirectory": "dist",
   "framework": "vite",
-  "regions": ["iad1"],
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/server/index.mjs"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/server/index.mjs"
-    }
-  ]
+  "regions": ["iad1"]
 }
