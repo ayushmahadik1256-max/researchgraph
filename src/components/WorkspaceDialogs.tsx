@@ -68,15 +68,22 @@ function effectLabel(effect: AgentEffect): string {
 type Props = {
   state: WorkspaceState
   dispatch: Dispatch<WorkspaceAction>
+  resetState?: WorkspaceState
+  resetCopy?: { title: string; detail: string }
 }
 
-export default function WorkspaceDialogs({ state, dispatch }: Props) {
+export default function WorkspaceDialogs({ state, dispatch, resetState, resetCopy }: Props) {
   return (
     <>
       <InspectDialog state={state} dispatch={dispatch} />
       <RedirectDialog state={state} dispatch={dispatch} />
       <OverrideDialog state={state} dispatch={dispatch} />
-      <ResetDialog state={state} dispatch={dispatch} />
+      <ResetDialog
+        state={state}
+        dispatch={dispatch}
+        resetState={resetState}
+        resetCopy={resetCopy}
+      />
     </>
   )
 }
@@ -531,9 +538,10 @@ function TargetRow({
  * Reset workspace
  * ------------------------------------------------------------------ */
 
-function ResetDialog({ state, dispatch }: Props) {
+function ResetDialog({ state, dispatch, resetState, resetCopy }: Props) {
   const open = state.modal === 'reset'
   const close = () => dispatch({ type: 'SET_MODAL', modal: null })
+  const real = Boolean(resetState)
   const added = state.nodes.filter(
     (n) => !['cluster', 'topic'].includes(n.data.kind),
   ).length
@@ -550,16 +558,16 @@ function ResetDialog({ state, dispatch }: Props) {
               Reset workspace?
             </h2>
             <p className="font-mono text-[8.5px] uppercase tracking-[0.12em] text-zinc-600">
-              local · irreversible for this session
+              {real ? 'neon · irreversible for this user' : 'local · irreversible for this session'}
             </p>
           </div>
         </div>
       </div>
       <div className="px-4 py-3.5">
         <p className="text-[11px] leading-5 text-zinc-400">
-          This clears every node you added, all runs and branches, agent suggestions and the full
-          memory timeline. The seed workspace returns: 4 real sources, A0 reproduced and F0 failed
-          with its proposed fix.
+          {real
+            ? 'This clears every node you added, all runs and branches, agent suggestions and the full memory timeline from your Neon workspace. Your account and agent team stay intact.'
+            : 'This clears every node you added, all runs and branches, agent suggestions and the full memory timeline. The seed workspace returns: 4 real sources, A0 reproduced and F0 failed with its proposed fix.'}
         </p>
         <div className="mt-3 grid grid-cols-3 gap-1.5">
           {[
@@ -587,7 +595,13 @@ function ResetDialog({ state, dispatch }: Props) {
           size="sm"
           variant="danger"
           icon={RotateCcw}
-          onClick={() => dispatch({ type: 'RESET' })}
+          onClick={() =>
+            dispatch({
+              type: 'RESET',
+              state: resetState,
+              message: resetCopy,
+            })
+          }
         >
           Reset workspace
         </Button>

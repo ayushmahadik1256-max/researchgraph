@@ -14,6 +14,7 @@ import {
   Check,
   ChevronDown,
   Crosshair,
+  FilePlus2,
   History,
   Maximize2,
   Pencil,
@@ -73,6 +74,8 @@ type Props = {
   focusReq: { id: string; nonce: number } | null
   onStartJourney: () => void
   onStopJourney: () => void
+  mode?: 'demo' | 'real'
+  onAddSource?: () => void
 }
 
 export default function GraphCanvas({
@@ -81,6 +84,8 @@ export default function GraphCanvas({
   focusReq,
   onStartJourney,
   onStopJourney,
+  mode = 'demo',
+  onAddSource,
 }: Props) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const [rf, setRf] = useState<ReactFlowInstance<RGNode, RGEdge> | null>(null)
@@ -95,6 +100,9 @@ export default function GraphCanvas({
   const selectedSuggestion = state.suggestions.find((s) => s.id === state.selectedSuggestionId)
   const selectedNode = state.nodes.find((n) => n.id === state.selectedNodeId)
   const selectedEdge = state.edges.find((e) => e.id === state.selectedEdgeId)
+  const hasContent = state.nodes.some(
+    (n) => !['cluster', 'topic', 'memory'].includes(n.data.kind),
+  )
 
   useEffect(() => {
     setHudClosed(false)
@@ -446,6 +454,43 @@ export default function GraphCanvas({
         }}
       />
 
+      {/* first real source */}
+      {mode === 'real' && !hasContent ? (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
+          <motion.div
+            initial={{ opacity: 0, y: 8, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            className="pointer-events-auto w-full max-w-[420px] rounded-xl border border-line bg-[#0E0E11]/95 p-5 text-center shadow-panel backdrop-blur-md"
+          >
+            <span className="mx-auto grid h-9 w-9 place-items-center rounded-lg border border-amber/25 bg-amber/10 text-amber">
+              <FilePlus2 className="h-4 w-4" />
+            </span>
+            <h2 className="mt-3 text-[14px] font-semibold tracking-[-0.01em] text-zinc-100">
+              Start with a real source
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-[320px] text-[11px] leading-5 text-zinc-500">
+              Add a paper, dataset, code repo, question or note. You supply the metadata; the
+              workspace persists to your Neon account.
+            </p>
+            {onAddSource ? (
+              <Button
+                size="sm"
+                variant="primary"
+                icon={Plus}
+                onClick={onAddSource}
+                className="mt-4"
+              >
+                Add first source
+              </Button>
+            ) : null}
+            <p className="mt-3 font-mono text-[8px] uppercase tracking-[0.13em] text-zinc-700">
+              or press the + in the canvas toolbar
+            </p>
+          </motion.div>
+        </div>
+      ) : null}
+
       {/* top-left toolbar */}
       <div className="absolute left-3 top-3 z-30 flex items-center gap-0.5 rounded-lg border border-line bg-[#0E0E11]/90 p-1 shadow-panel backdrop-blur-md">
         <IconButton icon={ZoomOut} label="Zoom out" onClick={() => rf?.zoomOut({ duration: 200 })} />
@@ -462,6 +507,13 @@ export default function GraphCanvas({
           onClick={() => dispatch({ type: 'SET_MEMORY_LAYER', on: !state.memoryLayer })}
         />
         <span className="mx-0.5 h-4 w-px bg-line" />
+        {onAddSource ? (
+          <IconButton
+            icon={FilePlus2}
+            label="Add a real source"
+            onClick={onAddSource}
+          />
+        ) : null}
         <IconButton icon={Plus} label="Add a note" onClick={addNote} />
       </div>
 

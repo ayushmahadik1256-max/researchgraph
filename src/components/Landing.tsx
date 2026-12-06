@@ -10,6 +10,7 @@ import {
   GitBranch,
   Network,
   Pause,
+  Play,
   Sparkles,
   Terminal,
 } from 'lucide-react'
@@ -17,19 +18,38 @@ import { BrandMark, Kbd, MiniMeter, cx } from './ui/primitives'
 
 const EASE = [0.16, 1, 0.3, 1] as const
 
-export default function Landing({ onLaunch }: { onLaunch: () => void }) {
+export default function Landing({
+  onLaunch,
+  onDemo,
+  user,
+  busy,
+  error,
+}: {
+  onLaunch: () => void
+  onDemo: () => void
+  user?: string | null
+  busy?: boolean
+  error?: string | null
+}) {
   const reduce = useReducedMotion()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
+      const target = e.target as HTMLElement | null
+      const typing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'BUTTON' ||
+          target.isContentEditable)
+      if (e.key === 'Enter' && !typing && !busy) {
         e.preventDefault()
         onLaunch()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onLaunch])
+  }, [onLaunch, busy])
 
   return (
     <motion.div
@@ -79,7 +99,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
               <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-amber" />
             </span>
             <span className="font-mono text-[9px] uppercase tracking-[0.17em] text-zinc-400">
-              Local-first · human-in-the-loop
+              Private · human-in-the-loop
             </span>
           </motion.div>
 
@@ -122,19 +142,41 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
             <button
               type="button"
               onClick={onLaunch}
-              className="group relative inline-flex h-12 items-center gap-3 overflow-hidden rounded-lg bg-amber px-5 text-[13px] font-semibold text-black shadow-[0_1px_0_rgba(255,255,255,0.35)_inset] transition-colors hover:bg-[#ffcc4d] active:bg-[#f5b301]"
+              disabled={busy}
+              className="group relative inline-flex h-12 items-center gap-3 overflow-hidden rounded-lg bg-amber px-5 text-[13px] font-semibold text-black shadow-[0_1px_0_rgba(255,255,255,0.35)_inset] transition-colors hover:bg-[#ffcc4d] active:bg-[#f5b301] disabled:pointer-events-none disabled:opacity-60"
             >
-              <span className="relative z-10">Launch workspace</span>
+              <span className="relative z-10">
+                {busy ? 'Opening workspace…' : user ? `Continue as ${user}` : 'Launch workspace'}
+              </span>
               <span className="relative z-10 grid h-6 w-6 place-items-center rounded-md bg-black/10">
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-[1px] group-hover:-translate-y-[1px]" />
               </span>
               <span className="absolute inset-y-0 -left-24 w-24 skew-x-[-18deg] bg-white/25 blur-md transition-transform duration-700 group-hover:translate-x-[520px]" />
             </button>
+            <button
+              type="button"
+              onClick={onDemo}
+              disabled={busy}
+              className="group inline-flex h-12 items-center gap-2 rounded-lg border border-line bg-white/[0.02] px-4 text-[12px] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-white/[0.05] disabled:pointer-events-none disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5 text-amber" />
+              Try demo
+            </button>
             <span className="inline-flex items-center gap-2 text-[11px] text-zinc-600">
               <Kbd>Enter ↵</Kbd>
-              to enter
+              {user ? `signed in as @${user}` : 'workspace needs an account'}
             </span>
           </motion.div>
+
+          {error ? (
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mt-4 max-w-[520px] rounded-md border border-rose/25 bg-rose/[0.06] px-3 py-2 text-[10.5px] leading-4 text-rose"
+            >
+              {error}
+            </motion.div>
+          ) : null}
 
           <motion.div
             initial={{ opacity: 0 }}
@@ -145,7 +187,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
             {[
               ['06', 'loop steps, one graph'],
               ['05', 'node types, linked'],
-              ['100%', 'local · no backend'],
+              ['Neon', 'private per-user workspace'],
             ].map(([n, label]) => (
               <div key={label} className="bg-[#0C0C0F] px-3.5 py-3">
                 <div className="font-mono text-[17px] tracking-[-0.02em] text-zinc-200">{n}</div>

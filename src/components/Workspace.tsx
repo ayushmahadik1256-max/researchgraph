@@ -1,25 +1,46 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { PanelRight, Sparkles } from 'lucide-react'
 import { createInitialState } from '../data/seed'
+import { createRealState } from '../data/real'
+import { friendlyApiError, saveWorkspace } from '../lib/api'
 import { playJourney } from '../lib/journey'
+import { snapshotJson, toSnapshot } from '../lib/persist'
 import { reducer } from '../state/reducer'
+import type { SessionUser } from '../lib/api'
+import type { WorkspaceState } from '../types'
+import AddSourceDialog from './AddSourceDialog'
 import AgentPanel from './AgentPanel'
 import BottomDrawer from './BottomDrawer'
 import ExportDialog from './ExportDialog'
 import GraphCanvas from './canvas/GraphCanvas'
 import ListView from './ListView'
 import StatusBar from './StatusBar'
-import TopBar from './TopBar'
+import TopBar, { type SyncStatus } from './TopBar'
 import WorkspaceDialogs from './WorkspaceDialogs'
 import { ToastStack } from './ui/primitives'
 
 type Props = {
   onExit: () => void
+  mode?: 'demo' | 'real'
+  user?: SessionUser | null
+  initialState?: WorkspaceState
+  onSignOut?: () => void
 }
 
-export default function Workspace({ onExit }: Props) {
-  const [state, dispatch] = useReducer(reducer, undefined, createInitialState)
+export default function Workspace({
+  onExit,
+  mode = 'demo',
+  user,
+  initialState,
+  onSignOut,
+}: Props) {
+  const isReal = mode === 'real'
+  const [state, dispatch] = useReducer(
+    reducer,
+    initialState,
+    (seed: WorkspaceState | undefined) => seed ?? createInitialState(),
+  )
   const stateRef = useRef(state)
   stateRef.current = state
 
@@ -27,11 +48,85 @@ export default function Workspace({ onExit }: Props) {
   const focusNonce = useRef(0)
   const autoTimers = useRef(new Map<string, number>())
   const [focusReq, setFocusReq] = useState<{ id: string; nonce: number } | null>(null)
+  const [addSourceOpen, setAddSourceOpen] = useState(false)
+
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
+  const lastSynced = useRef<string | null>(null)
+  const saving = useRef(false)
+  const syncErrorShown = useRef(false)
+
+  const resetState = useMemo(
+    () => (isReal && user ? createRealState(user.username) : undefined),
+    [isReal, user],
+  )
 
   const dismissToast = useCallback(
     (id: string) => dispatch({ type: 'DISMISS_TOAST', id }),
     [],
   )
+
+  /* -------------------------------------------------------------- *
+   * Neon persistence
+   * -------------------------------------------------------------- */
+  const saveNow = useCallback(async () => {
+    if (!isReal) {
+      dispatch({ type: 'MARK_SAVED' })
+      return
+    }
+    if (saving.current) return
+
+    const snapshot = toSnapshot(stateRef.current)
+    const json = JSON.stringify(snapshot)
+    if (json === lastSynced.current) {
+      dispatch({ type: 'MARK_SAVED' })
+      setSyncStatus('saved')
+      return
+    }
+
+    saving.current = true
+    setSyncStatus('saving')
+    try {
+      await saveWorkspace(snapshot)
+      lastSynced.current = json
+      syncErrorShown.current = false
+      setSyncStatus('saved')
+      dispatch({ type: 'MARK_SAVED' })
+    } catch (error) {
+      setSyncStatus('error')
+      if (!syncErrorShown.current) {
+        syncErrorShown.current = true
+        dispatch({
+          type: 'TOAST',
+          toast: {
+            tone: 'error',
+            title: 'Changes not synced',
+            detail: friendlyApiError(error),
+          },
+        })
+      }
+    } finally {
+      saving.current = false
+    }
+  }, [isReal])
+
+  useEffect(() => {
+    if (!isReal) return
+    if (lastSynced.current === null) {
+      lastSynced.current = snapshotJson(stateRef.current)
+    }
+  }, [isReal])
+
+  useEffect(() => {
+    if (!isReal || lastSynced.current === null) return
+    const json = snapshotJson(state)
+    if (json === lastSynced.current) return
+
+    setSyncStatus((current) => (current === 'saving' ? current : 'pending'))
+    const timer = window.setTimeout(() => {
+      void saveNow()
+    }, 850)
+    return () => window.clearTimeout(timer)
+  }, [state, isReal, saveNow])
 
   /* -------------------------------------------------------------- *
    * Focus + navigation
@@ -59,6 +154,7 @@ export default function Workspace({ onExit }: Props) {
    * Demo journey orchestration
    * -------------------------------------------------------------- */
   const startJourney = useCallback(() => {
+    if (isReal) return
     const current = stateRef.current
     if (current.journey.status === 'running') return
     const token = ++journeyToken.current
@@ -91,7 +187,7 @@ export default function Workspace({ onExit }: Props) {
     } else {
       begin()
     }
-  }, [])
+  }, [isReal])
 
   const stopJourney = useCallback(() => {
     journeyToken.current += 1
@@ -144,7 +240,7 @@ export default function Workspace({ onExit }: Props) {
           target.isContentEditable)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
-        dispatch({ type: 'MARK_SAVED' })
+        void saveNow()
         return
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
@@ -159,15 +255,22 @@ export default function Workspace({ onExit }: Props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [saveNow])
 
   /* -------------------------------------------------------------- *
    * Exit cancels any in-flight journey script
    * -------------------------------------------------------------- */
   const handleExit = useCallback(() => {
     journeyToken.current += 1
+    if (isReal) void saveNow()
     onExit()
-  }, [onExit])
+  }, [onExit, isReal, saveNow])
+
+  const handleSignOut = useCallback(async () => {
+    if (!onSignOut) return
+    if (isReal) await saveNow()
+    onSignOut()
+  }, [isReal, onSignOut, saveNow])
 
   return (
     <motion.div
@@ -182,6 +285,12 @@ export default function Workspace({ onExit }: Props) {
         onStartJourney={startJourney}
         onFocusNode={focusNode}
         onExit={handleExit}
+        mode={mode}
+        user={user}
+        syncStatus={syncStatus}
+        onAddSource={isReal ? () => setAddSourceOpen(true) : undefined}
+        onSaveNow={() => void saveNow()}
+        onSignOut={onSignOut ? handleSignOut : undefined}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -196,6 +305,8 @@ export default function Workspace({ onExit }: Props) {
                 focusReq={focusReq}
                 onStartJourney={startJourney}
                 onStopJourney={stopJourney}
+                mode={mode}
+                onAddSource={isReal ? () => setAddSourceOpen(true) : undefined}
               />
             )}
 
@@ -215,7 +326,8 @@ export default function Workspace({ onExit }: Props) {
 
             {/* first-run hint — quiet, dismisses itself with the first journey */}
             <AnimatePresence>
-              {state.journey.status === 'idle' &&
+              {!isReal &&
+              state.journey.status === 'idle' &&
               state.memories.length <= 2 &&
               !state.drawer.open ? (
                 <motion.div
@@ -247,14 +359,35 @@ export default function Workspace({ onExit }: Props) {
             {state.drawer.open ? <BottomDrawer key="drawer" state={state} dispatch={dispatch} /> : null}
           </AnimatePresence>
 
-          <StatusBar state={state} dispatch={dispatch} />
+          <StatusBar state={state} dispatch={dispatch} mode={mode} user={user} />
         </div>
 
         {state.sidebarOpen ? <AgentPanel state={state} dispatch={dispatch} /> : null}
       </div>
 
       <ExportDialog state={state} dispatch={dispatch} />
-      <WorkspaceDialogs state={state} dispatch={dispatch} />
+      <WorkspaceDialogs
+        state={state}
+        dispatch={dispatch}
+        resetState={resetState}
+        resetCopy={
+          isReal
+            ? {
+                title: 'Workspace reset',
+                detail:
+                  'Your Neon workspace is empty. Agents are ready for a new source; the account stays intact.',
+              }
+            : undefined
+        }
+      />
+      {isReal ? (
+        <AddSourceDialog
+          open={addSourceOpen}
+          onClose={() => setAddSourceOpen(false)}
+          state={state}
+          dispatch={dispatch}
+        />
+      ) : null}
       <ToastStack toasts={state.toasts} onDismiss={dismissToast} />
     </motion.div>
   )

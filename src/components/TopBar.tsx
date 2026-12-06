@@ -10,10 +10,12 @@ import {
   History,
   LayoutGrid,
   List,
+  LogOut,
   MoreHorizontal,
   Network,
   PanelRight,
   Play,
+  Plus,
   RotateCcw,
   Search,
   Sparkles,
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react'
 import type { WorkspaceState } from '../types'
 import type { WorkspaceAction } from '../state/reducer'
+import type { SessionUser } from '../lib/api'
 import {
   ACCENTS,
   Button,
@@ -31,12 +34,20 @@ import {
   cx,
 } from './ui/primitives'
 
+export type SyncStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
+
 type Props = {
   state: WorkspaceState
   dispatch: Dispatch<WorkspaceAction>
   onStartJourney: () => void
   onFocusNode: (id: string) => void
   onExit: () => void
+  mode?: 'demo' | 'real'
+  user?: SessionUser | null
+  syncStatus?: SyncStatus
+  onAddSource?: () => void
+  onSaveNow?: () => void
+  onSignOut?: () => void
 }
 
 export default function TopBar({
@@ -45,6 +56,12 @@ export default function TopBar({
   onStartJourney,
   onFocusNode,
   onExit,
+  mode = 'demo',
+  user,
+  syncStatus = 'idle',
+  onAddSource,
+  onSaveNow,
+  onSignOut,
 }: Props) {
   const searchRef = useRef<HTMLInputElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -107,6 +124,36 @@ export default function TopBar({
 
   const running = state.journey.status === 'running'
   const saved = Boolean(state.savedAt)
+  const isReal = mode === 'real'
+  const syncLabel = !isReal
+    ? saved
+      ? `saved ${state.savedAt}`
+      : 'draft'
+    : syncStatus === 'saving'
+      ? 'saving…'
+      : syncStatus === 'pending'
+        ? 'unsaved changes'
+        : syncStatus === 'error'
+          ? 'sync failed'
+          : saved
+            ? `saved ${state.savedAt}`
+            : 'synced'
+  const syncTone =
+    syncStatus === 'error'
+      ? 'text-rose/80'
+      : syncStatus === 'saving' || syncStatus === 'pending'
+        ? 'text-amber/80'
+        : saved || syncStatus === 'saved'
+          ? 'text-emerald/80'
+          : 'text-zinc-600'
+  const syncDot =
+    syncStatus === 'error'
+      ? 'bg-rose'
+      : syncStatus === 'saving' || syncStatus === 'pending'
+        ? 'bg-amber'
+        : saved || syncStatus === 'saved'
+          ? 'bg-emerald'
+          : 'bg-zinc-600'
 
   return (
     <header className="relative z-40 flex h-[52px] shrink-0 items-center gap-3 border-b border-line bg-[#0B0B0E]/95 px-3 backdrop-blur md:gap-4 md:px-4">
@@ -119,27 +166,22 @@ export default function TopBar({
               ResearchGraph
             </span>
             <span className="rounded border border-line px-1 py-[1px] font-mono text-[8px] uppercase tracking-[0.12em] text-zinc-600">
-              local
+              {isReal ? 'neon' : 'local'}
             </span>
           </div>
           <div className="flex items-center gap-1 font-mono text-[8.5px] text-zinc-600">
             <span>workspace</span>
             <span className="text-zinc-700">/</span>
-            <span className="text-zinc-400">lora-rank-8</span>
-            <span className="mx-1 h-2.5 w-px bg-line" />
             <span
-              className={cx(
-                'inline-flex items-center gap-1',
-                saved ? 'text-emerald/80' : 'text-zinc-600',
-              )}
+              className="max-w-[118px] truncate text-zinc-400"
+              title={user ? `@${user.username}` : 'lora-rank-8'}
             >
-              <span
-                className={cx(
-                  'h-1 w-1 rounded-full',
-                  saved ? 'bg-emerald' : 'bg-zinc-600',
-                )}
-              />
-              {saved ? `saved ${state.savedAt}` : 'draft'}
+              {user?.username ?? 'lora-rank-8'}
+            </span>
+            <span className="mx-1 h-2.5 w-px bg-line" />
+            <span className={cx('inline-flex items-center gap-1', syncTone)}>
+              <span className={cx('h-1 w-1 rounded-full', syncDot)} />
+              {syncLabel}
             </span>
           </div>
         </div>
@@ -285,16 +327,28 @@ export default function TopBar({
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        <Button
-          size="xs"
-          variant={running ? 'outline' : 'primary'}
-          icon={running ? Sparkles : Play}
-          onClick={onStartJourney}
-          disabled={running}
-          className="hidden sm:inline-flex"
-        >
-          {running ? `Journey ${Math.min(state.journey.step, 6)}/6` : 'Demo journey'}
-        </Button>
+        {isReal ? (
+          <Button
+            size="xs"
+            variant="primary"
+            icon={Plus}
+            onClick={onAddSource}
+            className="hidden sm:inline-flex"
+          >
+            New source
+          </Button>
+        ) : (
+          <Button
+            size="xs"
+            variant={running ? 'outline' : 'primary'}
+            icon={running ? Sparkles : Play}
+            onClick={onStartJourney}
+            disabled={running}
+            className="hidden sm:inline-flex"
+          >
+            {running ? `Journey ${Math.min(state.journey.step, 6)}/6` : 'Demo journey'}
+          </Button>
+        )}
         <Button
           size="xs"
           variant="outline"
@@ -334,14 +388,33 @@ export default function TopBar({
                   className="absolute right-0 top-9 z-50 w-56 overflow-hidden rounded-lg border border-line bg-[#111114] py-1 shadow-panel"
                 >
                   <div className="px-2.5 py-1.5 font-mono text-[8px] uppercase tracking-[0.14em] text-zinc-600">
-                    Workspace
+                    {isReal ? 'Neon workspace' : 'Workspace'}
                   </div>
+                  {isReal && user ? (
+                    <div className="mx-2 mb-1 rounded-md border border-line bg-white/[0.02] px-2 py-1.5">
+                      <p className="truncate text-[11px] font-medium text-zinc-200">
+                        @{user.username}
+                      </p>
+                      <p className="truncate font-mono text-[8px] text-zinc-600">{user.email}</p>
+                    </div>
+                  ) : null}
+                  {onAddSource ? (
+                    <MenuRow
+                      icon={Plus}
+                      label="Add a real source"
+                      onClick={() => {
+                        onAddSource()
+                        setMenuOpen(false)
+                      }}
+                    />
+                  ) : null}
                   <MenuRow
                     icon={Check}
                     label="Save checkpoint"
                     hint="⌘S"
                     onClick={() => {
-                      dispatch({ type: 'MARK_SAVED' })
+                      if (onSaveNow) onSaveNow()
+                      else dispatch({ type: 'MARK_SAVED' })
                       setMenuOpen(false)
                     }}
                   />
@@ -379,6 +452,16 @@ export default function TopBar({
                       onExit()
                     }}
                   />
+                  {onSignOut ? (
+                    <MenuRow
+                      icon={LogOut}
+                      label="Sign out"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        onSignOut()
+                      }}
+                    />
+                  ) : null}
                 </motion.div>
               </>
             ) : null}

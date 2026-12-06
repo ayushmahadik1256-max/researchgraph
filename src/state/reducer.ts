@@ -93,7 +93,11 @@ export type WorkspaceAction =
   | { type: 'JOURNEY_STEP'; step: number; caption: string }
   | { type: 'JOURNEY_DONE' }
   | { type: 'JOURNEY_STOP'; reason: string }
-  | { type: 'RESET' }
+  | {
+      type: 'RESET'
+      state?: WorkspaceState
+      message?: { title: string; detail: string }
+    }
 
 /* ------------------------------------------------------------------ *
  * Helpers
@@ -1398,11 +1402,13 @@ export function reducer(state: WorkspaceState, action: WorkspaceAction): Workspa
     }
 
     case 'RESET': {
-      const fresh = createInitialState()
+      const fresh = action.state ?? createInitialState()
       return withToast(fresh, {
         tone: 'info',
-        title: 'Workspace reset',
-        detail: 'Seed sources, A0 and F0 are back. Memories cleared.',
+        title: action.message?.title ?? 'Workspace reset',
+        detail:
+          action.message?.detail ??
+          'Seed sources, A0 and F0 are back. Memories cleared.',
       })
     }
 
